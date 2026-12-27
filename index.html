@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Aurora 7: il volo</title>
+<style>
+html,body{margin:0;height:100%;background:#050507;color:#eee;font:18px "Segoe UI",system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;touch-action:none;cursor:grab}
+#s{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;text-align:center;padding:24px;background:radial-gradient(circle,#0008,#000d)}
+h1{font-weight:200;letter-spacing:.35em;margin:0;font-size:clamp(28px,6vw,60px);text-indent:.35em}
+p{margin:0;max-width:34em;line-height:1.5;color:#ccc}
+button{font:inherit;font-size:22px;padding:16px 34px;border-radius:40px;border:1px solid #e9b578;background:#e9b578;color:#140c04;cursor:pointer}
+button.b{background:#0007;color:#eee;border-color:#888;font-size:18px;padding:10px 22px} button:disabled{opacity:.5}
+#c{position:fixed;left:0;right:0;bottom:14px;display:none;gap:10px;justify-content:center;align-items:center;padding:0 16px} #c input{flex:1;max-width:520px;accent-color:#e9b578}
+</style></head><body>
+<div id="s"><h1>AURORA 7</h1><p id="m">Siediti, meglio su una sedia girevole. Se ti gira la testa, chiudi gli occhi e togli il visore.</p>
+<button id="vr" hidden>Entra in VR</button><button id="g" class="b">Guarda qui</button></div>
+<div id="c"><button id="pp" class="b">Pausa</button><input id="t" type="range" min="0" max="1000" value="0" aria-label="Posizione nel volo"><button id="ri" class="b">Da capo</button></div>
+<video id="v" playsinline preload="auto" crossorigin="anonymous" style="display:none"></video>
+<script type="module">
+import * as T from './three.min.js';
+const $=i=>document.getElementById(i),v=$('v'),INV=$('m').textContent; const Q=new URLSearchParams(location.search).get('v');
+const pronto=(async()=>{ if(Q){v.src=Q;return}
+ const E=await (await fetch('parti.json',{cache:'no-cache'})).json(); const ok=k=>v.canPlayType(E[k].tipo)!==''; const ord=['hevc','av1'].filter(ok); if(!ord.length)throw 0;
+ const k=new URLSearchParams(location.search).get('c')||ord[0],e=E[k]; const buf=[]; let fatti=0; const tot=e.byte;
+ for(const p of e.parti){ let c=0; for(;;){ try{ const r=await fetch(p); if(!r.ok)throw r.status; const g=r.body.getReader(),q=[]; let n=0; for(;;){const x=await g.read(); if(x.done)break; q.push(x.value);n+=x.value.length; $('m').textContent='Carico il volo: '+Math.round((fatti+n)/tot*100)+'%'} buf.push(...q);fatti+=n;break }catch(x){ if(++c>4)throw x; await new Promise(r=>setTimeout(r,1500)) } } }
+ if(fatti!==tot)throw 'peso'; v.src=URL.createObjectURL(new Blob(buf,{type:'video/mp4'})); $('m').textContent=INV; })();
+const r=new T.WebGLRenderer({antialias:true}); r.setPixelRatio(Math.min(devicePixelRatio,2)); r.xr.enabled=true; r.xr.setReferenceSpaceType('local'); document.body.prepend(r.domElement);
+const sc=new T.Scene(),cam=new T.PerspectiveCamera(80,1,.1,100); cam.layers.enable(1);
+const tx=[0,1].map(i=>{const x=new T.VideoTexture(v);x.colorSpace=T.SRGBColorSpace;x.generateMipmaps=false;x.minFilter=T.LinearFilter;return x});
+[0,1].forEach(i=>{const g=new T.SphereGeometry(50,96,64);g.scale(-1,1,1);const u=g.attributes.uv;for(let k=0;k<u.count;k++)u.setY(k,u.getY(k)*.5+(i?0:.5));
+ const m=new T.Mesh(g,new T.MeshBasicMaterial({map:tx[i]}));m.rotation.y=-Math.PI/2;m.layers.set(i+1);sc.add(m)});
+let yaw=0,pit=.04,dr=null; const e=r.domElement;
+e.onpointerdown=a=>{dr=[a.clientX,a.clientY,yaw,pit];e.setPointerCapture(a.pointerId)}; e.onpointerup=()=>dr=null;
+e.onpointermove=a=>{if(!dr)return;const k=1.4/innerHeight;yaw=dr[2]+(a.clientX-dr[0])*k;pit=Math.max(-1.4,Math.min(1.4,dr[3]+(a.clientY-dr[1])*k))};
+e.onwheel=a=>{cam.fov=Math.max(40,Math.min(100,cam.fov+a.deltaY*.03));cam.updateProjectionMatrix()};
+const mis=()=>{if(r.xr.isPresenting)return;r.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}; addEventListener('resize',mis);mis();
+let lay=null; r.setAnimationLoop(()=>{ if(!r.xr.isPresenting){cam.rotation.set(pit,yaw,0,'YXZ')} if(v.duration&&!$('t').matches(':active'))$('t').value=v.currentTime/v.duration*1000; r.render(sc,cam)});
+const via=async()=>{$('s').style.display='none';$('c').style.display='flex';await v.play()};
+$('g').onclick=()=>via(); $('pp').onclick=()=>{v.paused?v.play():v.pause()}; v.onplay=v.onpause=()=>$('pp').textContent=v.paused?'Riprendi':'Pausa';
+$('t').oninput=()=>v.currentTime=$('t').value/1000*v.duration; $('ri').onclick=()=>{v.currentTime=0;v.play()};
+const guasto=()=>$('m').textContent='Il volo non si apre qui. Ricarica la pagina oppure usa il file mandato da Paolo.'; v.onerror=guasto;
+['g','vr'].forEach(i=>$(i).disabled=true); pronto.then(()=>['g','vr'].forEach(i=>$(i).disabled=false),guasto);
+v.onended=()=>{const s=r.xr.getSession();if(s)setTimeout(()=>s.end(),1200);$('s').style.display='flex';$('c').style.display='none';v.currentTime=0};
+if(navigator.xr&&await navigator.xr.isSessionSupported('immersive-vr').catch(()=>0)){ $('vr').hidden=false;
+ $('vr').onclick=async()=>{ v.currentTime=0; const p=v.play(); const s=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['layers','local']});
+  s.onselect=()=>{v.paused?v.play():v.pause()}; s.addEventListener('end',()=>v.pause());
+  try{ if('XRMediaBinding' in window&&s.enabledFeatures&&s.enabledFeatures.includes('layers')){ // strato video nativo: nitidezza massima
+    const sp=await s.requestReferenceSpace('local'),b=new XRMediaBinding(s); await p.catch(()=>{}); lay=b.createEquirectLayer(v,{space:sp,layout:'stereo-top-bottom'}); s.updateRenderState({layers:[lay]}); $('s').style.display='none'; s.addEventListener('end',()=>{$('s').style.display='flex'}); s.requestAnimationFrame(function f(){s.requestAnimationFrame(f)}); return; } }catch(x){console.warn('strato video non disponibile',x)}
+  await r.xr.setSession(s); $('s').style.display='none'; }; }
+</script></body></html>
